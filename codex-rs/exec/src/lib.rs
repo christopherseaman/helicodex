@@ -1173,12 +1173,11 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
         && status.requires_openai_auth == Some(true)
         && status.auth_method.is_none()
     {
-        // On iOS Codex's threads read the app's environment, never the session's CODEX_API_KEY.
-        let message = if cfg!(target_os = "ios") {
-            "Not logged in. Run `codex login --device-auth`."
-        } else {
-            "Not logged in. Run `codex login` or set CODEX_API_KEY."
-        };
+        #[cfg(not(target_os = "ios"))]
+        let message = "Not logged in. Run `codex login` or set CODEX_API_KEY.";
+        // Helix runs only `codex login --device-auth`; a session's CODEX_API_KEY never reaches Codex.
+        #[cfg(target_os = "ios")]
+        let message = "Not logged in. Run `codex login --device-auth`.";
         if let Some(worktree) = &managed_worktree
             && let Err(err) = worktree
                 .manager

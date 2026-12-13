@@ -59,16 +59,15 @@ async fn device_login() -> anyhow::Result<()> {
         config.auth_route_config(),
     );
     let code = codex_login::request_device_code(&opts).await?;
-    let (url, user_code) = (&code.verification_url, &code.user_code);
-    codex_exec::ios::print(false, format_args!("Open {url} and enter the code {user_code}."));
+    codex_exec::ios::print(false, format_args!("Open {} and enter the code {}.", code.verification_url, code.user_code));
     codex_login::complete_device_code_login(opts, code).await?;
     codex_exec::ios::print(false, format_args!("Successfully logged in"));
     Ok(())
 }
 
 fn run(args: Vec<String>) -> anyhow::Result<()> {
+    codex_utils_home_dir::pin_codex_home()?;
     if args.get(1..).is_some_and(|rest| rest == ["login", "--device-auth"]) {
-        codex_utils_home_dir::pin_codex_home()?;
         return codex_arg0::arg0_dispatch_or_else(|_| device_login());
     }
     anyhow::ensure!(
@@ -78,7 +77,6 @@ fn run(args: Vec<String>) -> anyhow::Result<()> {
     let mut cli = codex_exec::Cli::try_parse_from(&args[1..])?;
     // The session's environment and directory belong to this thread; Codex's own threads see
     // the process's. Read them here and hand them over.
-    codex_utils_home_dir::pin_codex_home()?;
     codex_protocol::shell_environment::pin_env(std::env::vars().collect());
     let cwd = std::env::current_dir()?;
     cli.cwd = Some(match cli.cwd.take() {
