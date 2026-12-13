@@ -15,4 +15,6 @@ anyhow = { workspace = true }
 clap = { workspace = true }
 codex-arg0 = { workspace = true }
 codex-exec = { workspace = true }
+codex-protocol = { workspace = true }
 codex-utils-home-dir = { workspace = true }
+libc = { workspace = true }

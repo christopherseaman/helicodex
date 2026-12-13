@@ -5,6 +5,16 @@
 #![recursion_limit = "256"]
 #![deny(clippy::print_stdout)]
 
+// iOS: print through the calling command's streams (`ios`), never the host app's fds 1 and 2.
+#[cfg(target_os = "ios")]
+macro_rules! println {
+    ($($arg:tt)*) => { $crate::ios::print(false, format_args!($($arg)*)) };
+}
+#[cfg(target_os = "ios")]
+macro_rules! eprintln {
+    ($($arg:tt)*) => { $crate::ios::print(true, format_args!($($arg)*)) };
+}
+
 mod approval_warning;
 mod cli;
 mod daybreak;
@@ -12,6 +22,8 @@ mod event_processor;
 mod event_processor_with_human_output;
 pub(crate) mod event_processor_with_jsonl_output;
 pub(crate) mod exec_events;
+#[cfg(target_os = "ios")]
+pub mod ios;
 mod mcp_log_filter;
 mod remote;
 mod worktree;
@@ -173,7 +185,9 @@ pub use exec_events::WebSearchItem;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::collections::HashSet;
+#[cfg(not(target_os = "ios"))]
 use std::io::IsTerminal;
+#[cfg(not(target_os = "ios"))]
 use std::io::Read;
 use std::path::Path;
 use std::path::PathBuf;
@@ -386,7 +400,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
     let (stderr_env_filter, mcp_worker_filter) = exec_stderr_env_filter();
     let fmt_layer = tracing_subscriber::fmt::layer()
         .with_ansi(stderr_with_ansi)
-        .with_writer(std::io::stderr)
+        .with_writer(log_writer)
         .with_filter(mcp_worker_filter)
         .with_filter(stderr_env_filter);
 
@@ -402,7 +416,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         #[allow(clippy::print_stderr)]
         Err(e) => {
             eprintln!("Error parsing -c overrides: {e}");
-            std::process::exit(1);
+            exit(1);
         }
     };
 
@@ -420,7 +434,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         Ok(codex_home) => codex_home,
         Err(err) => {
             eprintln!("Error finding codex home: {err}");
-            std::process::exit(1);
+            exit(1);
         }
     };
     let user_config_path = config_profile_v2
@@ -724,7 +738,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
                 "Error loading rules:\n{}",
                 format_exec_policy_error_with_source(&err)
             );
-            std::process::exit(1);
+            exit(1);
         }
     }
 
@@ -737,7 +751,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         && let Err(err) = enforce_login_restrictions(&config.auth_config()).await
     {
         eprintln!("{err}");
-        std::process::exit(1);
+        exit(1);
     }
 
     if cloud.enabled {
@@ -944,7 +958,7 @@ async fn load_bootstrap_config_or_exit(
             } else {
                 eprintln!("Error loading config.toml: {err}");
             }
-            std::process::exit(1);
+            exit(1);
         }
     }
 }
@@ -1119,7 +1133,7 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
         && get_git_repo_root(&default_cwd).is_none()
     {
         eprintln!("Not inside a trusted directory and --skip-git-repo-check was not specified.");
-        std::process::exit(1);
+        exit(1);
     }
 
     // Bind before starting the agent. Sandbox activity cannot redirect the final write.
@@ -1398,7 +1412,7 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
                 .map_err(|err| anyhow::anyhow!("in-process app-server shutdown failed: {err}"))?;
             event_processor.print_final_output(bound_output)?;
             if event_processor.output().truncated() {
-                std::process::exit(1);
+                exit(1);
             }
             return Ok(());
         }
@@ -1721,12 +1735,7 @@ async fn finish_turn(
         event_processor.print_final_output(bound_output)?;
     }
     if error_seen || event_processor.output().truncated() {
-        // Under ios_system `exit` ends only the calling thread, so the in-process entry
-        // takes the failure as an error and returns the status itself.
-        #[cfg(target_os = "ios")]
-        anyhow::bail!("turn failed");
-        #[cfg(not(target_os = "ios"))]
-        std::process::exit(1);
+        exit(1);
     }
 
     Ok(())
@@ -2707,6 +2716,19 @@ async fn handle_server_request(
     }
 }
 
+#[cfg(target_os = "ios")]
+use ios::stderr as log_writer;
+#[cfg(not(target_os = "ios"))]
+use std::io::stderr as log_writer;
+
+/// Ends the run with `code`. On iOS it unwinds to the in-process entry, which returns `code`.
+fn exit(code: i32) -> ! {
+    #[cfg(target_os = "ios")]
+    std::panic::resume_unwind(Box::new(ios::ExitStatus(code)));
+    #[cfg(not(target_os = "ios"))]
+    std::process::exit(code)
+}
+
 fn load_output_schema(path: Option<PathBuf>) -> Option<Value> {
     let path = path?;
 
@@ -2717,7 +2739,7 @@ fn load_output_schema(path: Option<PathBuf>) -> Option<Value> {
                 "Failed to read output schema file {}: {err}",
                 path.display()
             );
-            std::process::exit(1);
+            exit(1);
         }
     };
 
@@ -2728,7 +2750,7 @@ fn load_output_schema(path: Option<PathBuf>) -> Option<Value> {
                 "Output schema file {} is not valid JSON: {err}",
                 path.display()
             );
-            std::process::exit(1);
+            exit(1);
         }
     }
 }
@@ -2805,15 +2827,17 @@ fn decode_utf16(
 }
 
 fn read_prompt_from_stdin(behavior: StdinPromptBehavior) -> Option<String> {
-    // iOS: process fd 0 is the first session's terminal socket, never this command's input.
-    let stdin_is_terminal = cfg!(target_os = "ios") || std::io::stdin().is_terminal();
+    #[cfg(target_os = "ios")]
+    let stdin_is_terminal = ios::stdin_is_terminal();
+    #[cfg(not(target_os = "ios"))]
+    let stdin_is_terminal = std::io::stdin().is_terminal();
 
     match behavior {
         StdinPromptBehavior::RequiredIfPiped if stdin_is_terminal => {
             eprintln!(
                 "No prompt provided. Either specify one as an argument or pipe the prompt into stdin."
             );
-            std::process::exit(1);
+            exit(1);
         }
         StdinPromptBehavior::RequiredIfPiped => {
             eprintln!("Reading prompt from stdin...");
@@ -2826,16 +2850,20 @@ fn read_prompt_from_stdin(behavior: StdinPromptBehavior) -> Option<String> {
     }
 
     let mut bytes = Vec::new();
-    if let Err(e) = std::io::stdin().read_to_end(&mut bytes) {
+    #[cfg(target_os = "ios")]
+    let read = ios::read_stdin(&mut bytes);
+    #[cfg(not(target_os = "ios"))]
+    let read = std::io::stdin().read_to_end(&mut bytes);
+    if let Err(e) = read {
         eprintln!("Failed to read prompt from stdin: {e}");
-        std::process::exit(1);
+        exit(1);
     }
 
     let buffer = match decode_prompt_bytes(&bytes) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("Failed to read prompt from stdin: {e}");
-            std::process::exit(1);
+            exit(1);
         }
     };
 
@@ -2844,7 +2872,7 @@ fn read_prompt_from_stdin(behavior: StdinPromptBehavior) -> Option<String> {
             StdinPromptBehavior::OptionalAppend => None,
             StdinPromptBehavior::RequiredIfPiped | StdinPromptBehavior::Forced => {
                 eprintln!("No prompt provided via stdin.");
-                std::process::exit(1);
+                exit(1);
             }
         }
     } else {

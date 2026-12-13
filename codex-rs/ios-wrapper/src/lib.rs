@@ -2,11 +2,50 @@
 // Same limit as exec/src/main.rs: the async state machines exceed the default query depth.
 #![recursion_limit = "256"]
 use clap::Parser;
+use codex_exec::ios::CommandStreams;
+use codex_exec::ios::ExitStatus;
 use std::ffi::CStr;
 use std::ffi::c_char;
 use std::ffi::c_int;
+use std::fs::File;
+use std::os::fd::FromRawFd;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
+
+unsafe extern "C" {
+    // ios_system's getters for the calling command thread's streams.
+    fn ios_stdin() -> *mut libc::FILE;
+    fn ios_stdout() -> *mut libc::FILE;
+    fn ios_stderr() -> *mut libc::FILE;
+}
+
+/// A duplicate of the descriptor behind one of this thread's streams; /dev/null for none.
+fn dup_stream(stream: *mut libc::FILE) -> std::io::Result<File> {
+    if stream.is_null() {
+        return File::options().read(true).write(true).open("/dev/null");
+    }
+    let fd = unsafe { libc::dup(libc::fileno(stream)) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+/// The command's streams, read on its thread: Codex's own threads see only the process's fds.
+fn command_streams() -> std::io::Result<CommandStreams> {
+    let stdin = unsafe { ios_stdin() };
+    // brush marks the stdin that the terminal feeds; Helix has no tty, so this stands in for isatty(0).
+    let interactive = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"brush_stdin_is_interactive".as_ptr()) };
+    let stdin_is_terminal = !stdin.is_null()
+        && !interactive.is_null()
+        && unsafe { std::mem::transmute::<*mut libc::c_void, extern "C" fn(*mut libc::FILE) -> bool>(interactive)(stdin) };
+    Ok(CommandStreams {
+        stdin: dup_stream(stdin)?,
+        stdin_is_terminal,
+        stdout: dup_stream(unsafe { ios_stdout() })?,
+        stderr: dup_stream(unsafe { ios_stderr() })?,
+    })
+}
 
 fn run(args: Vec<String>) -> anyhow::Result<()> {
     anyhow::ensure!(
@@ -15,8 +54,9 @@ fn run(args: Vec<String>) -> anyhow::Result<()> {
     );
     let mut cli = codex_exec::Cli::try_parse_from(&args[1..])?;
     // The session's environment and directory belong to this thread; Codex's own threads see
-    // the process's. Read both here and hand them over.
+    // the process's. Read them here and hand them over.
     codex_utils_home_dir::pin_codex_home()?;
+    codex_protocol::shell_environment::pin_env(std::env::vars().collect());
     let cwd = std::env::current_dir()?;
     cli.cwd = Some(match cli.cwd.take() {
         Some(dir) => cwd.join(dir),
@@ -32,13 +72,30 @@ pub unsafe extern "C" fn codex_exec_main(argc: c_int, argv: *const *const c_char
     let args = (0..argc.max(0) as usize)
         .map(|i| unsafe { CStr::from_ptr(*argv.add(i)) }.to_string_lossy().into_owned())
         .collect();
-    match catch_unwind(AssertUnwindSafe(|| run(args))) {
-        Ok(Ok(())) => 0,
-        Ok(Err(err)) => {
-            eprintln!("codex: {err:#}");
-            1
+    match command_streams() {
+        Ok(streams) => codex_exec::ios::set_streams(Some(streams)),
+        Err(err) => {
+            eprintln!("codex: no command streams: {err}");
+            return 1;
         }
-        // A panic, or an upstream `exit`, which ios_system turns into the end of that thread.
-        Err(_) => 101,
     }
+    let status = match catch_unwind(AssertUnwindSafe(|| run(args))) {
+        Ok(Ok(())) => 0,
+        Ok(Err(err)) => match err.downcast_ref::<clap::Error>() {
+            // Help and usage errors, with clap's own streams and statuses (0 and 2).
+            Some(err) => {
+                let text = err.render().to_string();
+                codex_exec::ios::print(err.use_stderr(), format_args!("{}", text.trim_end()));
+                err.exit_code()
+            }
+            None => {
+                codex_exec::ios::print(true, format_args!("codex: {err:#}"));
+                1
+            }
+        },
+        // One of exec's `exit` calls, or a panic.
+        Err(payload) => payload.downcast_ref::<ExitStatus>().map_or(101, |status| status.0),
+    };
+    codex_exec::ios::set_streams(None);
+    status
 }

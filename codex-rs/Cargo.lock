@@ -4134,7 +4134,9 @@ dependencies = [
  "clap",
  "codex-arg0",
  "codex-exec",
+ "codex-protocol",
  "codex-utils-home-dir",
+ "libc",
 ]
 
 [[package]]

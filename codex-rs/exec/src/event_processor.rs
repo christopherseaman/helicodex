@@ -80,7 +80,11 @@ impl ExecOutput {
 
         // A full pipe can stay blocked until process exit. Avoid Tokio's
         // blocking pool (which shutdown joins) and the global stdio locks.
+        #[cfg(target_os = "ios")]
+        let (stdout, stderr) = crate::ios::output_fds()?;
+        #[cfg(not(target_os = "ios"))]
         let stdout = std::io::stdout().as_fd().try_clone_to_owned()?;
+        #[cfg(not(target_os = "ios"))]
         let stderr = std::io::stderr().as_fd().try_clone_to_owned()?;
         let (writes, rx) = channel::<OutputWrite>();
         let (wake, status) = channel();
