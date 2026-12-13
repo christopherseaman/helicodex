@@ -47,10 +47,33 @@ fn command_streams() -> std::io::Result<CommandStreams> {
     })
 }
 
+/// `codex login --device-auth`, whose upstream prompt prints with `println!` to the process's fd 1.
+async fn device_login() -> anyhow::Result<()> {
+    let config = codex_core::config::Config::load_with_cli_overrides(Vec::new()).await?;
+    let opts = codex_login::ServerOptions::new(
+        config.codex_home.to_path_buf(),
+        codex_login::CLIENT_ID.to_string(),
+        config.auth_config().effective_chatgpt_workspaces(),
+        config.cli_auth_credentials_store_mode,
+        config.auth_keyring_backend_kind(),
+        config.auth_route_config(),
+    );
+    let code = codex_login::request_device_code(&opts).await?;
+    let (url, user_code) = (&code.verification_url, &code.user_code);
+    codex_exec::ios::print(false, format_args!("Open {url} and enter the code {user_code}."));
+    codex_login::complete_device_code_login(opts, code).await?;
+    codex_exec::ios::print(false, format_args!("Successfully logged in"));
+    Ok(())
+}
+
 fn run(args: Vec<String>) -> anyhow::Result<()> {
+    if args.get(1..).is_some_and(|rest| rest == ["login", "--device-auth"]) {
+        codex_utils_home_dir::pin_codex_home()?;
+        return codex_arg0::arg0_dispatch_or_else(|_| device_login());
+    }
     anyhow::ensure!(
         args.get(1).is_some_and(|arg| arg == "exec"),
-        "only `codex exec` runs in Helix Shell"
+        "only `codex exec` and `codex login --device-auth` run in Helix Shell"
     );
     let mut cli = codex_exec::Cli::try_parse_from(&args[1..])?;
     // The session's environment and directory belong to this thread; Codex's own threads see

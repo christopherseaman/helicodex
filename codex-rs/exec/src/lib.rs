@@ -1173,7 +1173,12 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
         && status.requires_openai_auth == Some(true)
         && status.auth_method.is_none()
     {
-        let message = "Not logged in. Run `codex login` or set CODEX_API_KEY.";
+        // On iOS Codex's threads read the app's environment, never the session's CODEX_API_KEY.
+        let message = if cfg!(target_os = "ios") {
+            "Not logged in. Run `codex login --device-auth`."
+        } else {
+            "Not logged in. Run `codex login` or set CODEX_API_KEY."
+        };
         if let Some(worktree) = &managed_worktree
             && let Err(err) = worktree
                 .manager
