@@ -19,7 +19,7 @@ impl ChatWidget {
                 SelectionItem {
                     name: "Copy to clipboard".to_string(),
                     description: Some("Copy the complete Markdown transcript".to_string()),
-                    is_disabled: cfg!(target_os = "android"),
+                    is_disabled: cfg!(any(target_os = "android", target_os = "ios")),
                     actions: vec![Box::new(|tx| {
                         tx.send(AppEvent::ExportTranscript {
                             destination: TranscriptExportDestination::Clipboard,

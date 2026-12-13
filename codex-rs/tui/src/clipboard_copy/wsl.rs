@@ -192,7 +192,7 @@ fn read_only_setup<T: Send + 'static>(
     result.map_err(|error| format!("clipboard setup: {error}"))?
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+#[cfg(not(any(target_os = "linux", any(target_os = "android", target_os = "ios"))))]
 pub(super) fn native_clipboard() -> Result<arboard::Clipboard, String> {
     Err("WSL native clipboard unavailable on this platform".into())
 }

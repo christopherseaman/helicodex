@@ -1721,6 +1721,11 @@ async fn finish_turn(
         event_processor.print_final_output(bound_output)?;
     }
     if error_seen || event_processor.output().truncated() {
+        // Under ios_system `exit` ends only the calling thread, so the in-process entry
+        // takes the failure as an error and returns the status itself.
+        #[cfg(target_os = "ios")]
+        anyhow::bail!("turn failed");
+        #[cfg(not(target_os = "ios"))]
         std::process::exit(1);
     }
 
@@ -2800,7 +2805,8 @@ fn decode_utf16(
 }
 
 fn read_prompt_from_stdin(behavior: StdinPromptBehavior) -> Option<String> {
-    let stdin_is_terminal = std::io::stdin().is_terminal();
+    // iOS: process fd 0 is the first session's terminal socket, never this command's input.
+    let stdin_is_terminal = cfg!(target_os = "ios") || std::io::stdin().is_terminal();
 
     match behavior {
         StdinPromptBehavior::RequiredIfPiped if stdin_is_terminal => {

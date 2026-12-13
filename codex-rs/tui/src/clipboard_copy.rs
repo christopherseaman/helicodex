@@ -109,7 +109,7 @@ fn copy_to_clipboard(
         forwarded_x11: capabilities.forwarded_x11,
         wsl_session: is_wsl_session(),
     };
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let native_copy = {
         // Bound WSL native setup: even initialization can block forever.
         let clipboard = (environment.uses_native(text) && !environment.wsl_session)
@@ -122,7 +122,7 @@ fn copy_to_clipboard(
             arboard_copy(clipboard, text, html)
         }
     };
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     let native_copy = |_text: &str, _html: Option<&str>| {
         Err("native clipboard unavailable on Android".to_string())
     };
@@ -275,7 +275,7 @@ fn copy_to_clipboard_with(
 }
 
 /// Write to the native clipboard. The TUI owns any process-wide stderr redirection.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn arboard_copy(
     mut clipboard: arboard::Clipboard,
     text: &str,

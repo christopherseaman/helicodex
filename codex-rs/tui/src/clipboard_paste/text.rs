@@ -69,21 +69,21 @@ pub(crate) fn reader() -> impl FnMut(Instant) -> Result<String, String> {
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
                 .map_err(|_| "clipboard read timed out")?;
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             native_result(
                 arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text()),
                 deadline,
             )
         }
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             validate(String::new(), deadline)
         }
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) fn native_result(
     result: Result<String, arboard::Error>,
     deadline: Instant,

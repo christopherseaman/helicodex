@@ -69,7 +69,7 @@ impl PasteEnvironment {
         }
         match mode {
             RightClickPaste::Off => Ok(false),
-            RightClickPaste::On if cfg!(target_os = "android") => Err("Unavailable on Android"),
+            RightClickPaste::On if cfg!(any(target_os = "android", target_os = "ios")) => Err("Unavailable on Android"),
             RightClickPaste::On => Ok(true),
             RightClickPaste::Auto => Ok(self.platform_default),
         }

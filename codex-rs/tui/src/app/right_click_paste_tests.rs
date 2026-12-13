@@ -13,7 +13,7 @@ fn policy_preserves_explicit_modes_and_terminal_ownership() {
         "Auto cannot identify this WSL terminal; use On or your terminal's paste command";
     const INLINE_UNAVAILABLE: &str =
         "Unavailable in inline mode; use your terminal's paste command";
-    let on = if cfg!(target_os = "android") {
+    let on = if cfg!(any(target_os = "android", target_os = "ios")) {
         Err("Unavailable on Android")
     } else {
         Ok(true)

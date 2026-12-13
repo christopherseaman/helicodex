@@ -1,0 +1,18 @@
+# Helix Shell (iOS): `codex exec` as an in-process ios_system command.
+# Built by helix-shell's tools/vendor-codex.sh, which also supplies the mxc-sdk copy that
+# carries mxc-sdk-ios.patch (cargo --config patch); Cargo.lock records that path source.
+[package]
+name = "codex-ios-wrapper"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+codex-arg0 = { workspace = true }
+codex-exec = { workspace = true }
+codex-utils-home-dir = { workspace = true }

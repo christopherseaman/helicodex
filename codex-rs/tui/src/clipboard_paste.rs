@@ -168,7 +168,7 @@ impl EncodedImageFormat {
 }
 
 /// Recognize the first image before checking model support so text pastes still fall back.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) fn read_clipboard_images(
     keep_reading: impl Fn() -> bool + Copy,
 ) -> Result<impl Iterator<Item = image::DynamicImage>, PasteImageError> {
@@ -214,7 +214,7 @@ pub(crate) fn stage_images(
 }
 
 /// A clipboard bitmap may be a preview of the copied files. Use it only if none decode.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn clipboard_images(
     files: impl IntoIterator<Item = PathBuf>,
     bitmap: impl FnOnce() -> Result<image::DynamicImage, PasteImageError>,
@@ -233,7 +233,7 @@ fn clipboard_images(
     Ok(std::iter::once(first).chain(images))
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn read_clipboard_bitmap(
     clipboard: &mut arboard::Clipboard,
 ) -> Result<image::DynamicImage, PasteImageError> {
@@ -275,7 +275,7 @@ fn read_clipboard_bitmap(
 }
 
 /// Android/Termux does not support arboard; return a clear error.
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 pub(crate) fn read_clipboard_images(
     _keep_reading: impl Fn() -> bool,
 ) -> Result<std::iter::Empty<image::DynamicImage>, PasteImageError> {
@@ -546,7 +546,7 @@ pub fn pasted_image_format(path: &Path) -> EncodedImageFormat {
     }
 }
 
-#[cfg(all(test, not(target_os = "android")))]
+#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
 #[path = "clipboard_paste_tests.rs"]
 mod tests;
 
