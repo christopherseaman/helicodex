@@ -18,6 +18,7 @@ codex-core = { workspace = true }
 codex-exec = { workspace = true }
 codex-login = { workspace = true }
 codex-protocol = { workspace = true }
+codex-tui = { workspace = true }
 codex-utils-home-dir = { workspace = true }
 libc = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }

@@ -171,7 +171,8 @@ pub(crate) fn should_probe_kitty_graphics() -> bool {
 }
 
 pub(crate) fn needs_session_polling(info: &TerminalInfo) -> bool {
-    cfg!(unix) && matches!(info.multiplexer, Some(Multiplexer::Tmux { .. }))
+    // Helix Shell (iOS) sends no SIGWINCH to Codex, so the size is polled.
+    cfg!(target_os = "ios") || cfg!(unix) && matches!(info.multiplexer, Some(Multiplexer::Tmux { .. }))
 }
 
 pub(crate) fn screen_capabilities() -> (ScrollbackStrategy, bool) {

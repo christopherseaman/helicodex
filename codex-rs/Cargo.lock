@@ -4137,6 +4137,7 @@ dependencies = [
  "codex-exec",
  "codex-login",
  "codex-protocol",
+ "codex-tui",
  "codex-utils-home-dir",
  "libc",
  "tokio",
@@ -6606,7 +6607,6 @@ checksum = "d0a5c400df2834b80a4c3327b3aad3a4c4cd4de0629063962b03235697506a28"
 [[package]]
 name = "crossterm"
 version = "0.29.0"
-source = "git+https://github.com/openai-oss-forks/crossterm?rev=dba8a0c326f197ff20ad2653cbecd736eb8374d0#dba8a0c326f197ff20ad2653cbecd736eb8374d0"
 dependencies = [
  "bitflags 2.13.1",
  "crossterm_winapi",

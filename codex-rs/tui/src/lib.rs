@@ -1260,7 +1260,8 @@ async fn run_ratatui_app(
     let backend_id = crate::backend_id::BackendId::new();
     let uses_remote_workspace = app_server_target.uses_remote_workspace();
     let workload_identity_selected = is_workload_identity_selected();
-    color_eyre::install()?;
+    // eyre's hook installs once per process, and Helix Shell (iOS) runs Codex more than once.
+    let _ = color_eyre::install();
 
     tooltips::announcement::prewarm(initial_config.http_client_factory());
 

@@ -343,6 +343,11 @@ mod imp {
         probe_kitty_graphics: bool,
     ) -> io::Result<StartupProbe> {
         DA1_SUPPORTED.store(false, Ordering::Relaxed);
+        // Helix Shell (iOS) sends replies that arrive before the alternate screen to the command's
+        // stdin, which Codex never reads, so they would reach the shell's next prompt.
+        if cfg!(target_os = "ios") {
+            return Ok(StartupProbe::default());
+        }
         let mut tty = Tty::open()?;
         let query_identity = crate::terminal_capabilities::should_probe_inline_screen();
         let mut query = Vec::new();

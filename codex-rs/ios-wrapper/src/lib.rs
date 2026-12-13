@@ -78,6 +78,26 @@ async fn device_login() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Bare `codex`: the TUI, which draws on process fd 1 and reads keys from fd 0.
+async fn tui(cli: codex_tui::Cli, paths: codex_arg0::Arg0DispatchPaths) -> anyhow::Result<()> {
+    let exit = codex_tui::run_main(cli, paths, Default::default(), None).await?;
+    let fatal = match &exit.exit_reason {
+        codex_tui::ExitReason::Fatal(message) => Some(message.clone()),
+        _ => None,
+    };
+    exit.print_exit_messages();
+    fatal.map_or(Ok(()), |message| Err(anyhow::anyhow!(message)))
+}
+
+/// Whether the terminal feeds stdin and stdout is process fd 1: the first terminal, in the foreground.
+fn on_first_terminal(streams: &CommandStreams) -> std::io::Result<bool> {
+    use std::os::fd::AsFd;
+    use std::os::unix::fs::MetadataExt;
+    let fd1 = File::from(std::io::stdout().as_fd().try_clone_to_owned()?).metadata()?;
+    let stdout = streams.stdout.metadata()?;
+    Ok(streams.stdin_is_terminal && (stdout.dev(), stdout.ino()) == (fd1.dev(), fd1.ino()))
+}
+
 /// arg0's runtime, without its PATH aliases and `.env` load: every thread of it first calls `enter`.
 fn block_on<Fut: Future<Output = anyhow::Result<()>>>(
     enter: impl Fn() + Send + Sync + 'static,
@@ -96,6 +116,7 @@ fn block_on<Fut: Future<Output = anyhow::Result<()>>>(
 fn run(args: Vec<String>, streams: Arc<CommandStreams>) -> anyhow::Result<()> {
     // The session's environment and Codex home belong to this thread; Codex's own threads see
     // the app's. Read them here and hand them, with the streams, to every thread of the run.
+    let first_terminal = on_first_terminal(&streams)?;
     let home = codex_utils_home_dir::find_codex_home()?;
     let vars: Vec<(String, String)> = std::env::vars().collect();
     let enter = move || {
@@ -106,17 +127,22 @@ fn run(args: Vec<String>, streams: Arc<CommandStreams>) -> anyhow::Result<()> {
     if args.get(1..).is_some_and(|rest| rest == ["login", "--device-auth"]) {
         return block_on(enter, device_login);
     }
+    let cwd = std::env::current_dir()?;
+    let cwd = |dir: Option<std::path::PathBuf>| Some(dir.map_or_else(|| cwd.clone(), |dir| cwd.join(dir)));
+    let paths = codex_arg0::Arg0DispatchPaths { codex_self_exe: std::env::current_exe().ok(), ..Default::default() };
+    if args.get(1).is_none_or(|arg| arg.starts_with('-')) {
+        let mut cli = codex_tui::Cli::try_parse_from(&args)?;
+        anyhow::ensure!(first_terminal, "the interactive TUI runs in the first terminal");
+        cli.no_daemon = true; // The shared background server is a child process.
+        cli.cwd = cwd(cli.cwd.take());
+        return block_on(enter, move || tui(cli, paths));
+    }
     anyhow::ensure!(
         args.get(1).is_some_and(|arg| arg == "exec"),
-        "only `codex exec` and `codex login --device-auth` run in Helix Shell"
+        "only `codex`, `codex exec` and `codex login --device-auth` run in Helix Shell"
     );
     let mut cli = codex_exec::Cli::try_parse_from(&args[1..])?;
-    let cwd = std::env::current_dir()?;
-    cli.cwd = Some(match cli.cwd.take() {
-        Some(dir) => cwd.join(dir),
-        None => cwd,
-    });
-    let paths = codex_arg0::Arg0DispatchPaths { codex_self_exe: std::env::current_exe().ok(), ..Default::default() };
+    cli.cwd = cwd(cli.cwd.take());
     block_on(enter, move || codex_exec::run_main(cli, paths))
 }
 

@@ -512,10 +512,11 @@ pub(crate) fn flush_terminal_input_buffer() {}
 
 /// Initialize the terminal (inline viewport; history stays in normal scrollback)
 pub(crate) fn init() -> Result<InitializedTerminal> {
-    if !stdin().is_terminal() {
+    // Helix Shell (iOS) has no tty; its wrapper starts the TUI only on the first terminal's socket.
+    if !cfg!(target_os = "ios") && !stdin().is_terminal() {
         return Err(std::io::Error::other("stdin is not a terminal"));
     }
-    if !stdout().is_terminal() {
+    if !cfg!(target_os = "ios") && !stdout().is_terminal() {
         return Err(std::io::Error::other("stdout is not a terminal"));
     }
     custom_terminal::STDOUT_CURSOR_STYLED.store(false, Ordering::Relaxed);
@@ -1914,7 +1915,10 @@ impl Tui {
     fn pending_viewport_area(&mut self, screen_size: Size) -> Result<Option<Rect>> {
         let terminal = &mut self.terminal;
         let last_known_screen_size = terminal.last_known_screen_size;
+        // Helix Shell (iOS) runs the TUI on the alternate screen, where this inline heuristic's
+        // cursor query held each resize's redraw for 2 s.
         if screen_size != last_known_screen_size
+            && !cfg!(target_os = "ios")
             && let Ok(cursor_pos) = terminal.get_cursor_position()
         {
             let last_known_cursor_pos = terminal.last_known_cursor_pos;
