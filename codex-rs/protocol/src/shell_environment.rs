@@ -77,22 +77,21 @@ pub fn create_env(
     policy: &ShellEnvironmentPolicy,
     thread_id: Option<&str>,
 ) -> HashMap<String, String> {
-    match PINNED_VARS.read().ok().and_then(|vars| vars.clone()) {
+    match PINNED_VARS.with_borrow(Clone::clone) {
         Some(vars) => create_env_from_vars(vars, policy, thread_id),
         None => create_env_from_vars(std::env::vars(), policy, thread_id),
     }
 }
 
-// shortcut: one environment for the whole process, like the pinned Codex home, so two runs at
-// once share the later one's; pass it per run when sessions run Codex together.
-static PINNED_VARS: std::sync::RwLock<Option<Vec<(String, String)>>> = std::sync::RwLock::new(None);
+thread_local! {
+    static PINNED_VARS: std::cell::RefCell<Option<Vec<(String, String)>>> = const { std::cell::RefCell::new(None) };
+}
 
-/// Makes `vars` the environment every later [`create_env`] starts from. An in-process host (iOS)
-/// scopes the environment to the command's thread, which Codex's worker threads do not share.
+/// Makes `vars` the environment every later [`create_env`] on the calling thread starts from. An
+/// in-process host (iOS) scopes the environment to the command's thread, which Codex's worker
+/// threads do not share.
 pub fn pin_env(vars: Vec<(String, String)>) {
-    if let Ok(mut pinned) = PINNED_VARS.write() {
-        *pinned = Some(vars);
-    }
+    PINNED_VARS.set(Some(vars));
 }
 
 pub fn create_env_from_vars<I>(

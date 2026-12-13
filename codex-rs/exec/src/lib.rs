@@ -1393,11 +1393,11 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
     tokio::spawn(async move {
         #[cfg(unix)]
         tokio::select! {
-            Ok(()) = tokio::signal::ctrl_c() => {}
+            Ok(()) = ctrl_c() => {}
             _ = terminate.recv() => {}
         }
         #[cfg(not(unix))]
-        if tokio::signal::ctrl_c().await.is_err() {
+        if ctrl_c().await.is_err() {
             return;
         }
         let _ = interrupt_tx.send(());
@@ -2721,9 +2721,13 @@ async fn handle_server_request(
 }
 
 #[cfg(target_os = "ios")]
+use ios::ctrl_c;
+#[cfg(target_os = "ios")]
 use ios::stderr as log_writer;
 #[cfg(not(target_os = "ios"))]
 use std::io::stderr as log_writer;
+#[cfg(not(target_os = "ios"))]
+use tokio::signal::ctrl_c;
 
 /// Ends the run with `code`. On iOS it unwinds to the in-process entry, which returns `code`.
 fn exit(code: i32) -> ! {

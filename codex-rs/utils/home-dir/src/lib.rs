@@ -11,25 +11,20 @@ use std::path::PathBuf;
 /// - If `CODEX_HOME` is not set, this function does not verify that the
 ///   directory exists.
 pub fn find_codex_home() -> std::io::Result<AbsolutePathBuf> {
-    if let Some(home) = PINNED_CODEX_HOME.read().ok().and_then(|home| home.clone()) {
+    if let Some(home) = PINNED_CODEX_HOME.with_borrow(Clone::clone) {
         return Ok(home);
     }
     codex_home_from_env()
 }
 
-// shortcut: one home for the whole process, so runs in two sessions with different
-// CODEX_HOME share the later one; pass the home through `run_main` when sessions need their own.
-static PINNED_CODEX_HOME: std::sync::RwLock<Option<AbsolutePathBuf>> = std::sync::RwLock::new(None);
+thread_local! {
+    static PINNED_CODEX_HOME: std::cell::RefCell<Option<AbsolutePathBuf>> = const { std::cell::RefCell::new(None) };
+}
 
-/// Resolves the Codex home on the calling thread and keeps it for every later
-/// [`find_codex_home`]. An in-process host (iOS) scopes the environment to the command's
-/// thread, which Codex's worker threads do not share.
-pub fn pin_codex_home() -> std::io::Result<()> {
-    let home = codex_home_from_env()?;
-    if let Ok(mut pinned) = PINNED_CODEX_HOME.write() {
-        *pinned = Some(home);
-    }
-    Ok(())
+/// Makes `home` what [`find_codex_home`] returns on the calling thread. An in-process host (iOS)
+/// scopes the environment to the command's thread, which Codex's worker threads do not share.
+pub fn pin_codex_home(home: AbsolutePathBuf) {
+    PINNED_CODEX_HOME.set(Some(home));
 }
 
 fn codex_home_from_env() -> std::io::Result<AbsolutePathBuf> {

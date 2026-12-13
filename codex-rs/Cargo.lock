@@ -4139,6 +4139,7 @@ dependencies = [
  "codex-protocol",
  "codex-utils-home-dir",
  "libc",
+ "tokio",
 ]
 
 [[package]]

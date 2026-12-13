@@ -1,13 +1,13 @@
 //! iOS (Helix Shell): `codex exec` runs on a command thread inside the host app, whose fds 0 to 2
 //! are the first session's terminal and the app's log. The in-process entry reads the command's
-//! own streams on that thread and hands them over here before the run starts.
+//! own streams on that thread and hands them to every thread of the run.
+use std::cell::RefCell;
 use std::fs::File;
 use std::io::Read;
 use std::io::Write;
 use std::os::fd::AsFd;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
-use std::sync::RwLock;
 
 pub struct CommandStreams {
     pub stdin: File,
@@ -15,25 +15,32 @@ pub struct CommandStreams {
     pub stdin_is_terminal: bool,
     pub stdout: File,
     pub stderr: File,
+    /// Closes when the command's thread ends, which ios_system's cancel (Ctrl-C) brings early.
+    pub command: tokio::sync::watch::Receiver<()>,
 }
 
 /// The status of a run that reached one of exec's `exit` calls. Under ios_system `exit` would
 /// end only the calling thread, so the run unwinds to the entry with this payload instead.
 pub struct ExitStatus(pub i32);
 
-// shortcut: one command's streams for the whole process, like the pinned Codex home, so two runs
-// at once print through the later one's; keep them per run when sessions run Codex together.
-static STREAMS: RwLock<Option<Arc<CommandStreams>>> = RwLock::new(None);
+thread_local! {
+    static STREAMS: RefCell<Option<Arc<CommandStreams>>> = const { RefCell::new(None) };
+}
 
-/// Sets the streams every later print and prompt read uses; `None` closes them.
-pub fn set_streams(streams: Option<CommandStreams>) {
-    if let Ok(mut current) = STREAMS.write() {
-        *current = streams.map(Arc::new);
-    }
+/// Sets the streams every later print and prompt read on the calling thread uses.
+pub fn set_streams(streams: Arc<CommandStreams>) {
+    STREAMS.set(Some(streams));
 }
 
 fn current() -> Option<Arc<CommandStreams>> {
-    STREAMS.read().ok()?.clone()
+    STREAMS.with_borrow(Clone::clone)
+}
+
+/// exec's Ctrl-C: the command's thread has ended.
+pub(crate) async fn ctrl_c() -> std::io::Result<()> {
+    let mut command = current().ok_or(std::io::ErrorKind::NotFound)?.command.clone();
+    let _ = command.changed().await;
+    Ok(())
 }
 
 /// `println!` and `eprintln!` in this crate.
