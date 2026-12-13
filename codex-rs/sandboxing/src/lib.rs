@@ -1,6 +1,8 @@
 #[cfg(target_os = "linux")]
 mod bwrap;
 mod denial;
+#[cfg(target_os = "ios")]
+mod ios;
 pub mod linux;
 mod linux_pid_namespace;
 #[cfg(unix)]

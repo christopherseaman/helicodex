@@ -9,6 +9,7 @@ use codex_protocol::config_types::WindowsSandboxLevel;
 use codex_protocol::models::PermissionProfile;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_pty::SpawnedProcess;
+#[cfg(not(target_os = "ios"))]
 use codex_utils_pty::TerminalSize;
 
 use crate::SandboxType;
@@ -120,6 +121,9 @@ pub async fn spawn_process(request: SpawnRequest<'_>) -> Result<SpawnedProcess> 
         anyhow::bail!("Windows sandbox process spawn is unavailable on this platform");
     }
 
+    #[cfg(target_os = "ios")]
+    let spawned = crate::ios::spawn_process(&request);
+    #[cfg(not(target_os = "ios"))]
     let spawned = if tty {
         codex_utils_pty::pty::spawn_process(
             request.program,
