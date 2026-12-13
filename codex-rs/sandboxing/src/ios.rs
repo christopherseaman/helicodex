@@ -50,8 +50,14 @@ fn output_pipe() -> Result<(broadcast::Receiver<Vec<u8>>, std::io::PipeWriter)> 
     let (tx, rx) = broadcast::channel(256);
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
-        while let Ok(count @ 1..) = reader.read(&mut buf) {
-            let _ = tx.send(buf[..count].to_vec());
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(count) => drop(tx.send(buf[..count].to_vec())),
+                // A signal handler that ran on this thread; the command's output goes on.
+                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
         }
     });
     Ok((rx, writer))
