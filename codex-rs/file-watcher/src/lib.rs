@@ -387,6 +387,11 @@ impl FileWatcher {
     /// Creates a live filesystem watcher and starts its background event loop
     /// on the current Tokio runtime.
     pub fn new() -> notify::Result<Self> {
+        // iOS: notify's kqueue backend holds a descriptor per watched file, and one recursive
+        // watch of a home directory took over 3,000 of the host app's.
+        if cfg!(target_os = "ios") {
+            return Ok(Self::noop());
+        }
         let (raw_tx, raw_rx) = mpsc::unbounded_channel();
         let raw_tx_clone = raw_tx;
         let watcher = notify::recommended_watcher(move |res| {
