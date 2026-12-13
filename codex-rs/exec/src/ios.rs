@@ -36,8 +36,8 @@ fn current() -> Option<Arc<CommandStreams>> {
     STREAMS.with_borrow(Clone::clone)
 }
 
-/// exec's Ctrl-C: the command's thread has ended.
-pub(crate) async fn ctrl_c() -> std::io::Result<()> {
+/// The command's Ctrl-C: its thread has ended.
+pub async fn ctrl_c() -> std::io::Result<()> {
     let mut command = current().ok_or(std::io::ErrorKind::NotFound)?.command.clone();
     let _ = command.changed().await;
     Ok(())

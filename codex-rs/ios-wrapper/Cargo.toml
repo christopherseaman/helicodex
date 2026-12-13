@@ -20,4 +20,4 @@ codex-login = { workspace = true }
 codex-protocol = { workspace = true }
 codex-utils-home-dir = { workspace = true }
 libc = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }

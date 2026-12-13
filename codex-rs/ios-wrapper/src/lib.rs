@@ -70,7 +70,10 @@ async fn device_login() -> anyhow::Result<()> {
     );
     let code = codex_login::request_device_code(&opts).await?;
     codex_exec::ios::print(false, format_args!("Open {} and enter the code {}.", code.verification_url, code.user_code));
-    codex_login::complete_device_code_login(opts, code).await?;
+    tokio::select! {
+        done = codex_login::complete_device_code_login(opts, code) => done?,
+        Ok(()) = codex_exec::ios::ctrl_c() => anyhow::bail!("interrupted"),
+    }
     codex_exec::ios::print(false, format_args!("Successfully logged in"));
     Ok(())
 }
