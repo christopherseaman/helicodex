@@ -65,13 +65,3 @@ index e4fdc56..3c47a12 100644
      let mut original_mode = TERMINAL_MODE_PRIOR_RAW_MODE.lock();
      if original_mode.is_some() {
          return Ok(());
-@@ -158,6 +171,9 @@ pub(crate) fn disable_raw_mode() -> io::Result<()> {
- 
- #[cfg(not(feature = "libc"))]
- pub(crate) fn disable_raw_mode() -> io::Result<()> {
-+    if cfg!(target_os = "ios") {
-+        return Ok(()); // Helix Shell: a socket has no termios, and its keys arrive raw.
-+    }
-     let mut original_mode = TERMINAL_MODE_PRIOR_RAW_MODE.lock();
-     if let Some(original_mode_ios) = original_mode.as_ref() {
-         let tty = tty_fd()?;

@@ -78,9 +78,13 @@ async fn device_login() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Bare `codex`: the TUI, which draws on process fd 1 and reads keys from fd 0.
+/// Bare `codex`: the TUI, which draws on process fd 1 and reads keys from fd 0. It ends with the
+/// command: a Ctrl-C that brush takes (off the alternate screen) or a closed first session.
 async fn tui(cli: codex_tui::Cli, paths: codex_arg0::Arg0DispatchPaths) -> anyhow::Result<()> {
-    let exit = codex_tui::run_main(cli, paths, Default::default(), None).await?;
+    let exit = tokio::select! {
+        exit = codex_tui::run_main(cli, paths, Default::default(), None) => exit?,
+        Ok(()) = codex_exec::ios::ctrl_c() => anyhow::bail!("interrupted"),
+    };
     let fatal = match &exit.exit_reason {
         codex_tui::ExitReason::Fatal(message) => Some(message.clone()),
         _ => None,
@@ -116,7 +120,8 @@ fn block_on<Fut: Future<Output = anyhow::Result<()>>>(
 fn run(args: Vec<String>, streams: Arc<CommandStreams>) -> anyhow::Result<()> {
     // The session's environment and Codex home belong to this thread; Codex's own threads see
     // the app's. Read them here and hand them, with the streams, to every thread of the run.
-    let first_terminal = on_first_terminal(&streams)?;
+    let tui_args = args.get(1).is_none_or(|arg| arg.starts_with('-'));
+    let first_terminal = tui_args && on_first_terminal(&streams)?;
     let home = codex_utils_home_dir::find_codex_home()?;
     let vars: Vec<(String, String)> = std::env::vars().collect();
     let enter = move || {
@@ -130,7 +135,7 @@ fn run(args: Vec<String>, streams: Arc<CommandStreams>) -> anyhow::Result<()> {
     let cwd = std::env::current_dir()?;
     let cwd = |dir: Option<std::path::PathBuf>| Some(dir.map_or_else(|| cwd.clone(), |dir| cwd.join(dir)));
     let paths = codex_arg0::Arg0DispatchPaths { codex_self_exe: std::env::current_exe().ok(), ..Default::default() };
-    if args.get(1).is_none_or(|arg| arg.starts_with('-')) {
+    if tui_args {
         let mut cli = codex_tui::Cli::try_parse_from(&args)?;
         anyhow::ensure!(first_terminal, "the interactive TUI runs in the first terminal");
         cli.no_daemon = true; // The shared background server is a child process.
