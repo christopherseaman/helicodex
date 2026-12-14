@@ -5465,6 +5465,7 @@ dependencies = [
  "codex-connectors",
  "codex-context-fragments",
  "codex-core-plugins",
+ "codex-exec",
  "codex-exec-server",
  "codex-features",
  "codex-feedback",

@@ -103,7 +103,7 @@ pub(super) async fn run_main_inner(
         #[allow(clippy::print_stderr)]
         Err(e) => {
             eprintln!("Error parsing -c overrides: {e}");
-            std::process::exit(1);
+            exit(1);
         }
     };
     if explicit_remote_endpoint.is_some()
@@ -123,7 +123,7 @@ pub(super) async fn run_main_inner(
         Ok(codex_home) => codex_home.to_path_buf(),
         Err(err) => {
             eprintln!("Error finding codex home: {err}");
-            std::process::exit(1);
+            exit(1);
         }
     };
 
@@ -982,7 +982,7 @@ pub(super) async fn run_main_inner(
                     .shutdown_with_timeout(INTERACTIVE_OTEL_SHUTDOWN_TIMEOUT)
                     .await;
             }
-            std::process::exit(1);
+            exit(1);
         }
     }
 
@@ -1003,7 +1003,7 @@ pub(super) async fn run_main_inner(
                     .shutdown_with_timeout(INTERACTIVE_OTEL_SHUTDOWN_TIMEOUT)
                     .await;
             }
-            std::process::exit(1);
+            exit(1);
         }
     }
 

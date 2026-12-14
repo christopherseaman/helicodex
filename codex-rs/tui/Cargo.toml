@@ -154,6 +154,10 @@ tokio-util = { workspace = true, features = ["time"] }
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
+# Helix Shell (iOS): the in-process command's stderr and exit unwinding (exec/src/ios.rs).
+[target.'cfg(target_os = "ios")'.dependencies]
+codex-exec = { workspace = true }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"
 objc2 = "0.6.3"

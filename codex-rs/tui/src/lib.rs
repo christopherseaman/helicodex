@@ -4,6 +4,11 @@
 #![recursion_limit = "256"]
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 #![deny(clippy::disallowed_methods)]
+// iOS: print through the calling command's stderr, never the host app's fd 2 (its log).
+#[cfg(target_os = "ios")]
+macro_rules! eprintln {
+    ($($arg:tt)*) => { codex_exec::ios::print(true, format_args!($($arg)*)) };
+}
 use crate::legacy_core::config::Config;
 use crate::legacy_core::config::ConfigBuilder;
 use crate::legacy_core::config::ConfigOverrides;
@@ -1168,6 +1173,14 @@ fn restore_terminal_before_fatal_exit() {
     startup_recovery::print_unsent_draft();
 }
 
+/// Ends a fatal startup with `code`. On iOS it unwinds to the in-process entry, which returns `code`.
+fn exit(code: i32) -> ! {
+    #[cfg(target_os = "ios")]
+    std::panic::resume_unwind(Box::new(codex_exec::ios::ExitStatus(code)));
+    #[cfg(not(target_os = "ios"))]
+    std::process::exit(code)
+}
+
 /// Construct a large future outside its caller's poll frame before boxing it.
 /// `Box::pin(large_future())` can still reserve the future's full size on that stack.
 #[inline(never)]
@@ -1269,7 +1282,10 @@ async fn run_ratatui_app(
     // line, but do not swallow the default/color-eyre panic handler.
     // Chain to the previous hook so users still get a rich panic report
     // (including backtraces) after we restore the terminal.
+    // iOS: a process-wide hook would outlive this run and fire on the app's other panics.
+    #[cfg(not(target_os = "ios"))]
     let prev_hook = std::panic::take_hook();
+    #[cfg(not(target_os = "ios"))]
     std::panic::set_hook(Box::new(move |info| {
         let _ = tui::restore_after_exit();
         tracing::error!("panic: {info}");
@@ -2610,7 +2626,7 @@ async fn load_config_or_exit_with_fallback_cwd(
             if let Some(worktree) = worktree {
                 worktree.report_startup_failure();
             }
-            std::process::exit(1);
+            exit(1);
         }
     }
 }
@@ -2685,7 +2701,7 @@ async fn load_bootstrap_config_or_exit(
             } else {
                 eprintln!("Error loading config.toml: {err}");
             }
-            std::process::exit(1);
+            exit(1);
         }
     }
 }

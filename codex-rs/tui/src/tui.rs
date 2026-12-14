@@ -666,6 +666,10 @@ fn probe_windows_default_colors() {
 }
 
 fn set_panic_hook() {
+    // iOS: a process-wide hook would outlive this run and fire on the app's other panics.
+    if cfg!(target_os = "ios") {
+        return;
+    }
     let hook = panic::take_hook();
     panic::set_hook(Box::new(move |panic_info| {
         let _ = restore_after_exit(); // ignore any errors as we are already failing
