@@ -1,7 +1,7 @@
 //! Restore terminal modes and screen placement across suspend/resume.
 
+use crate::stdout;
 use std::io::Result;
-use std::io::stdout;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;

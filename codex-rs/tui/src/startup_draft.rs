@@ -160,7 +160,7 @@ impl StartupDraft {
             pump,
         };
         // Present the screen switch and its first composer frame together.
-        std::io::stdout().sync_update(|_| {
+        crate::stdout().sync_update(|_| {
             draft
                 .tui
                 .set_owned_screen(screen.transcript_mode.is_owned())?;

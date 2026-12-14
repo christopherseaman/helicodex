@@ -4139,6 +4139,7 @@ dependencies = [
  "codex-protocol",
  "codex-tui",
  "codex-utils-home-dir",
+ "crossterm",
  "libc",
  "tokio",
 ]

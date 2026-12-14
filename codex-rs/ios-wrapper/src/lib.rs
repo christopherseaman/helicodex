@@ -1,6 +1,7 @@
 //! Helix Shell (iOS): `codex exec` as an in-process ios_system command.
 // Same limit as exec/src/main.rs: the async state machines exceed the default query depth.
 #![recursion_limit = "256"]
+use anyhow::Context;
 use clap::Parser;
 use codex_exec::ios::CommandStreams;
 use codex_exec::ios::ExitStatus;
@@ -9,6 +10,7 @@ use std::ffi::CStr;
 use std::ffi::c_char;
 use std::ffi::c_int;
 use std::fs::File;
+use std::os::fd::BorrowedFd;
 use std::os::fd::FromRawFd;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
@@ -19,6 +21,9 @@ unsafe extern "C" {
     fn ios_stdin() -> *mut libc::FILE;
     fn ios_stdout() -> *mut libc::FILE;
     fn ios_stderr() -> *mut libc::FILE;
+    // The calling command's session tty, which nvim's TUI also reads: a later session's terminal,
+    // or -1 or a stdio fd in the first session, whose terminal is process fd 0.
+    fn ios_gettty() -> c_int;
 }
 
 thread_local! {
@@ -78,9 +83,13 @@ async fn device_login() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Bare `codex`: the TUI, which draws on process fd 1 and reads keys from fd 0. It ends with the
-/// command: a Ctrl-C that brush takes (off the alternate screen) or a closed first session.
-async fn tui(cli: codex_tui::Cli, paths: codex_arg0::Arg0DispatchPaths) -> anyhow::Result<()> {
+/// Bare `codex`: the TUI, on the terminal it holds `_claim` on until it ends, also when a Ctrl-C
+/// that brush takes (off the alternate screen) or a closed session ends the command.
+async fn tui(
+    cli: codex_tui::Cli,
+    paths: codex_arg0::Arg0DispatchPaths,
+    _claim: crossterm::ios::Claim,
+) -> anyhow::Result<()> {
     let exit = tokio::select! {
         exit = codex_tui::run_main(cli, paths, Default::default(), None) => exit?,
         Ok(()) = codex_exec::ios::ctrl_c() => anyhow::bail!("interrupted"),
@@ -93,13 +102,14 @@ async fn tui(cli: codex_tui::Cli, paths: codex_arg0::Arg0DispatchPaths) -> anyho
     fatal.map_or(Ok(()), |message| Err(anyhow::anyhow!(message)))
 }
 
-/// Whether the terminal feeds stdin and stdout is process fd 1: the first terminal, in the foreground.
-fn on_first_terminal(streams: &CommandStreams) -> std::io::Result<bool> {
-    use std::os::fd::AsFd;
+/// The session's terminal, as nvim's TUI finds it, when the terminal feeds stdin and stdout writes
+/// to it: in the foreground.
+fn session_terminal(streams: &CommandStreams) -> std::io::Result<Option<File>> {
     use std::os::unix::fs::MetadataExt;
-    let fd1 = File::from(std::io::stdout().as_fd().try_clone_to_owned()?).metadata()?;
-    let stdout = streams.stdout.metadata()?;
-    Ok(streams.stdin_is_terminal && (stdout.dev(), stdout.ino()) == (fd1.dev(), fd1.ino()))
+    let tty = unsafe { ios_gettty() };
+    let terminal = File::from(unsafe { BorrowedFd::borrow_raw(if tty > 2 { tty } else { 0 }) }.try_clone_to_owned()?);
+    let (tty, stdout) = (terminal.metadata()?, streams.stdout.metadata()?);
+    Ok((streams.stdin_is_terminal && (stdout.dev(), stdout.ino()) == (tty.dev(), tty.ino())).then_some(terminal))
 }
 
 /// arg0's runtime, without its PATH aliases and `.env` load: every thread of it first calls `enter`.
@@ -121,7 +131,7 @@ fn run(args: Vec<String>, streams: Arc<CommandStreams>) -> anyhow::Result<()> {
     // The session's environment and Codex home belong to this thread; Codex's own threads see
     // the app's. Read them here and hand them, with the streams, to every thread of the run.
     let tui_args = args.get(1).is_none_or(|arg| arg.starts_with('-'));
-    let first_terminal = tui_args && on_first_terminal(&streams)?;
+    let terminal = if tui_args { session_terminal(&streams)? } else { None };
     let home = codex_utils_home_dir::find_codex_home()?;
     let vars: Vec<(String, String)> = std::env::vars().collect();
     let enter = move || {
@@ -137,10 +147,11 @@ fn run(args: Vec<String>, streams: Arc<CommandStreams>) -> anyhow::Result<()> {
     let paths = codex_arg0::Arg0DispatchPaths { codex_self_exe: std::env::current_exe().ok(), ..Default::default() };
     if tui_args {
         let mut cli = codex_tui::Cli::try_parse_from(&args)?;
-        anyhow::ensure!(first_terminal, "the interactive TUI runs in the first terminal");
+        let terminal = terminal.context("the interactive TUI needs the terminal as stdin and stdout")?;
+        let claim = crossterm::ios::claim(terminal).context("another session runs the interactive TUI")?;
         cli.no_daemon = true; // The shared background server is a child process.
         cli.cwd = cwd(cli.cwd.take());
-        return block_on(enter, move || tui(cli, paths));
+        return block_on(enter, move || tui(cli, paths, claim));
     }
     anyhow::ensure!(
         args.get(1).is_some_and(|arg| arg == "exec"),

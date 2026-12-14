@@ -315,7 +315,7 @@ fn write_osc52(sequence: &str) -> Result<(), String> {
         }
     }
 
-    write_osc52_to_writer(std::io::stdout().lock(), sequence)
+    write_osc52_to_writer(crate::stdout().lock(), sequence)
 }
 
 fn write_osc52_to_writer(mut writer: impl Write, sequence: &str) -> Result<(), String> {

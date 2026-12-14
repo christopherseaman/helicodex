@@ -1,6 +1,6 @@
+use crate::stdout;
 use std::fmt;
 use std::io;
-use std::io::stdout;
 
 use crossterm::Command;
 use ratatui::crossterm::execute;

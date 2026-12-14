@@ -6,13 +6,13 @@
 //! handoff cleanup of the root record. Each dialog owns its child record through
 //! the input stream that waits for the decision.
 
+use crate::stdout;
 use crate::terminal_capabilities::TerminalProgramStatusSupport;
 use crate::terminal_capabilities::detect_terminal_program_status_support;
 use crossterm::Command;
 use ratatui::crossterm::execute;
 use std::fmt;
 use std::io;
-use std::io::stdout;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 

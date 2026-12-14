@@ -1,8 +1,8 @@
 //! Writes terminal desktop notifications, wrapping the OSC sequence for tmux when needed.
 
+use crate::stdout;
 use std::fmt;
 use std::io;
-use std::io::stdout;
 
 use crate::terminal_capabilities::NotificationCapabilities;
 use crossterm::Command;

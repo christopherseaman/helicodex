@@ -1,3 +1,16 @@
+diff --git a/src/event/internal.rs b/src/event/internal.rs
+index 6553399..f40f128 100644
+--- a/src/event/internal.rs
++++ b/src/event/internal.rs
+@@ -7,7 +7,7 @@ use crate::event::{Event, filter::Filter, read::InternalEventReader, timeout::Po
+ 
+ /// Static instance of `InternalEventReader`.
+ /// This needs to be static because there can be one event reader.
+-static EVENT_READER: Mutex<Option<InternalEventReader>> = parking_lot::const_mutex(None);
++pub(crate) static EVENT_READER: Mutex<Option<InternalEventReader>> = parking_lot::const_mutex(None);
+ 
+ pub(crate) fn lock_event_reader() -> MappedMutexGuard<'static, InternalEventReader> {
+     MutexGuard::map(EVENT_READER.lock(), |reader| {
 diff --git a/src/event/source/unix/mio.rs b/src/event/source/unix/mio.rs
 index a9cbdc3..7c46f01 100644
 --- a/src/event/source/unix/mio.rs
@@ -13,22 +26,124 @@ index a9cbdc3..7c46f01 100644
          registry.register(&mut signals, SIGNAL_TOKEN, Interest::READABLE)?;
  
          #[cfg(feature = "event-stream")]
+diff --git a/src/ios.rs b/src/ios.rs
+new file mode 100644
+index 0000000..31624d4
+--- /dev/null
++++ b/src/ios.rs
+@@ -0,0 +1,77 @@
++//! Helix Shell runs each command as a thread of one app, whose fds 0 and 1 are its first
++//! session's terminal. A TUI run claims its own session's terminal socket instead: the event
++//! reader reads it and [`stdout`] writes it.
++use std::fs::File;
++use std::io::{self, LineWriter, Write};
++use std::os::fd::{AsRawFd, BorrowedFd};
++
++use parking_lot::Mutex;
++
++static TERMINAL: Mutex<Option<LineWriter<File>>> = parking_lot::const_mutex(None);
++
++/// Holds the claimed terminal until dropped.
++pub struct Claim(());
++
++/// Claims `terminal` for one TUI run; `None` while another run holds one. The event reader is
++/// process-wide, so two TUIs cannot share it.
++pub fn claim(terminal: File) -> Option<Claim> {
++    let mut slot = TERMINAL.lock();
++    if slot.is_some() {
++        return None;
++    }
++    *slot = Some(LineWriter::new(terminal));
++    drop(slot);
++    // A reader made since the last claim ended has no terminal.
++    *crate::event::internal::EVENT_READER.lock() = None;
++    Some(Claim(()))
++}
++
++impl Drop for Claim {
++    fn drop(&mut self) {
++        *crate::event::internal::EVENT_READER.lock() = None;
++        if let Some(mut terminal) = TERMINAL.lock().take() {
++            let _ = terminal.flush();
++        }
++    }
++}
++
++/// The claimed terminal's descriptor.
++pub fn fd() -> io::Result<BorrowedFd<'static>> {
++    let fd = TERMINAL
++        .lock()
++        .as_ref()
++        .map(|terminal| terminal.get_ref().as_raw_fd());
++    // SAFETY: the claim keeps the file open and drops the event reader before closing it.
++    Ok(unsafe { BorrowedFd::borrow_raw(fd.ok_or(io::ErrorKind::NotConnected)?) })
++}
++
++/// `std::io::stdout()` for the claimed terminal, with one line buffer as std's. Writes without
++/// a claim are dropped: process fd 1 is the first session's.
++pub fn stdout() -> Stdout {
++    Stdout
++}
++
++pub struct Stdout;
++
++impl Stdout {
++    /// As `std::io::Stdout::lock`; each write takes the buffer's lock.
++    pub fn lock(self) -> Self {
++        self
++    }
++}
++
++impl Write for Stdout {
++    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
++        TERMINAL
++            .lock()
++            .as_mut()
++            .map_or(Ok(buf.len()), |terminal| terminal.write(buf))
++    }
++
++    fn flush(&mut self) -> io::Result<()> {
++        TERMINAL
++            .lock()
++            .as_mut()
++            .map_or(Ok(()), |terminal| terminal.flush())
++    }
++}
+diff --git a/src/lib.rs b/src/lib.rs
+index 0b95262..ea44f11 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -253,6 +253,10 @@ pub mod style;
+ /// A module to work with the terminal.
+ pub mod terminal;
+ 
++/// Helix Shell (iOS): the terminal a TUI run claims.
++#[cfg(target_os = "ios")]
++pub mod ios;
++
+ /// A module for clipboard interaction
+ #[cfg(feature = "osc52")]
+ pub mod clipboard;
 diff --git a/src/terminal/sys/file_descriptor.rs b/src/terminal/sys/file_descriptor.rs
-index baff266..3ff7b5b 100644
+index baff266..de6c5bf 100644
 --- a/src/terminal/sys/file_descriptor.rs
 +++ b/src/terminal/sys/file_descriptor.rs
-@@ -144,7 +144,8 @@ pub fn tty_fd() -> io::Result<FileDesc<'static>> {
+@@ -143,8 +143,12 @@ pub fn tty_fd() -> io::Result<FileDesc<'static>> {
+ pub fn tty_fd() -> io::Result<FileDesc<'static>> {
      use std::fs::File;
  
++    #[cfg(not(target_os = "ios"))]
      let stdin = rustix::stdio::stdin();
 -    let fd = if rustix::termios::isatty(stdin) {
-+    // Helix Shell (iOS) has no tty: its first terminal is a socket on fd 0.
++    // Helix Shell (iOS) has no tty: its terminal is the socket a TUI run claims.
++    #[cfg(target_os = "ios")]
++    let stdin = crate::ios::fd()?;
 +    let fd = if cfg!(target_os = "ios") || rustix::termios::isatty(stdin) {
          FileDesc::Borrowed(stdin)
      } else {
          let dev_tty = File::options().read(true).write(true).open("/dev/tty")?;
 diff --git a/src/terminal/sys/unix.rs b/src/terminal/sys/unix.rs
-index e4fdc56..3c47a12 100644
+index e4fdc56..52ec640 100644
 --- a/src/terminal/sys/unix.rs
 +++ b/src/terminal/sys/unix.rs
 @@ -84,6 +84,11 @@ pub(crate) fn window_size() -> io::Result<WindowSize> {

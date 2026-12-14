@@ -25,7 +25,7 @@ const ENABLE: &[u8] = b"\x1b[?2031h";
 const DISABLE: &[u8] = b"\x1b[?2031l";
 
 fn send(parts: &[&[u8]]) -> io::Result<()> {
-    let mut out = io::stdout().lock();
+    let mut out = crate::stdout().lock();
     for bytes in parts {
         out.write_all(bytes)?;
     }

@@ -1,12 +1,12 @@
+use crate::Stdout;
+use crate::stdout;
 use std::fmt;
 use std::future::Future;
 use std::io;
 use std::io::IsTerminal;
 use std::io::Result;
-use std::io::Stdout;
 use std::io::Write;
 use std::io::stdin;
-use std::io::stdout;
 use std::panic;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -516,7 +516,7 @@ pub(crate) fn init() -> Result<InitializedTerminal> {
     if !cfg!(target_os = "ios") && !stdin().is_terminal() {
         return Err(std::io::Error::other("stdin is not a terminal"));
     }
-    if !cfg!(target_os = "ios") && !stdout().is_terminal() {
+    if !cfg!(target_os = "ios") && !std::io::stdout().is_terminal() {
         return Err(std::io::Error::other("stdout is not a terminal"));
     }
     custom_terminal::STDOUT_CURSOR_STYLED.store(false, Ordering::Relaxed);

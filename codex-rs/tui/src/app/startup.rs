@@ -1682,7 +1682,7 @@ See the Codex keymap documentation for supported actions and examples."
                 }
                 tui_events.coalesce_divider_drags = app.divider_drag.is_some();
                 if let Some(reporter) = &mut tui.terminal_resume {
-                    reporter.update_from_app(&app, &mut std::io::stdout());
+                    reporter.update_from_app(&app, &mut crate::stdout());
                 }
                 let draw_only = app.defer_input_for_editor();
                 // Sample after queued work and event handlers have applied their state changes.
@@ -2139,7 +2139,7 @@ See the Codex keymap documentation for supported actions and examples."
             Ok(ExitReason::UserRequested | ExitReason::TurnInterrupted)
         ) && let Some(reporter) = &mut tui.terminal_resume
         {
-            reporter.clear(&mut std::io::stdout());
+            reporter.clear(&mut crate::stdout());
         }
         // Let the pending terminal poll unwind while the app server shuts down.
         tui.pause_events();

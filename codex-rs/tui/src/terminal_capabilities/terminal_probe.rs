@@ -132,8 +132,16 @@ mod imp {
         /// backpressure. Falling back to `/dev/tty` keeps embedded or redirected environments
         /// usable when they still expose a controlling terminal.
         fn open() -> io::Result<Self> {
-            let stdio_reader = dup_file(libc::STDIN_FILENO);
-            let stdio_writer = dup_file(libc::STDOUT_FILENO);
+            #[cfg(not(target_os = "ios"))]
+            let (input, output) = (libc::STDIN_FILENO, libc::STDOUT_FILENO);
+            // Helix Shell (iOS): the session's terminal, which crossterm holds for the run.
+            #[cfg(target_os = "ios")]
+            let (input, output) = {
+                let fd = crossterm::ios::fd()?.as_raw_fd();
+                (fd, fd)
+            };
+            let stdio_reader = dup_file(input);
+            let stdio_writer = dup_file(output);
             match (stdio_reader, stdio_writer) {
                 (Ok(reader), Ok(writer)) => Self::new(reader, writer),
                 (reader, writer) => {

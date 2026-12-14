@@ -117,7 +117,12 @@ fn poll_terminal_input(timeout_ms: libc::c_int) -> Result<bool> {
     let terminal = if stdin().is_terminal() {
         None
     } else {
-        Some(std::fs::File::open("/dev/tty")?)
+        // Helix Shell (iOS) has no /dev/tty: the session's terminal, which crossterm holds for the run.
+        #[cfg(target_os = "ios")]
+        let tty = std::fs::File::from(crossterm::ios::fd()?.try_clone_to_owned()?);
+        #[cfg(not(target_os = "ios"))]
+        let tty = std::fs::File::open("/dev/tty")?;
+        Some(tty)
     };
     let mut fd = libc::pollfd {
         fd: terminal
