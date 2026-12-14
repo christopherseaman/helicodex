@@ -180,16 +180,7 @@ pub unsafe extern "C" fn codex_exec_main(argc: c_int, argv: *const *const c_char
                 1
             }
         },
-        // One of exec's or the TUI's `exit` calls, or a panic, whose report went to the app's log.
-        Err(payload) => payload.downcast_ref::<ExitStatus>().map_or_else(
-            || {
-                let message = payload.downcast_ref::<&str>().copied()
-                    .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-                    .unwrap_or("unknown panic");
-                codex_exec::ios::print(true, format_args!("codex panic: {message}"));
-                101
-            },
-            |status| status.0,
-        ),
+        // One of exec's or the TUI's `exit` calls, or a panic.
+        Err(payload) => payload.downcast_ref::<ExitStatus>().map_or(101, |status| status.0),
     }
 }
