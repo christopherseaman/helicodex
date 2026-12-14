@@ -28,10 +28,10 @@ index a9cbdc3..7c46f01 100644
          #[cfg(feature = "event-stream")]
 diff --git a/src/ios.rs b/src/ios.rs
 new file mode 100644
-index 0000000..31624d4
+index 0000000..eff9cf5
 --- /dev/null
 +++ b/src/ios.rs
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,79 @@
 +//! Helix Shell runs each command as a thread of one app, whose fds 0 and 1 are its first
 +//! session's terminal. A TUI run claims its own session's terminal socket instead: the event
 +//! reader reads it and [`stdout`] writes it.
@@ -62,7 +62,9 @@ index 0000000..31624d4
 +
 +impl Drop for Claim {
 +    fn drop(&mut self) {
-+        *crate::event::internal::EVENT_READER.lock() = None;
++        // Holds the reader's lock until the terminal closes: no reader is made on it meanwhile.
++        let mut reader = crate::event::internal::EVENT_READER.lock();
++        *reader = None;
 +        if let Some(mut terminal) = TERMINAL.lock().take() {
 +            let _ = terminal.flush();
 +        }

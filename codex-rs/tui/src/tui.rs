@@ -512,7 +512,7 @@ pub(crate) fn flush_terminal_input_buffer() {}
 
 /// Initialize the terminal (inline viewport; history stays in normal scrollback)
 pub(crate) fn init() -> Result<InitializedTerminal> {
-    // Helix Shell (iOS) has no tty; its wrapper starts the TUI only on the first terminal's socket.
+    // Helix Shell (iOS) has no tty; its wrapper starts the TUI only on the session's terminal socket.
     if !cfg!(target_os = "ios") && !stdin().is_terminal() {
         return Err(std::io::Error::other("stdin is not a terminal"));
     }

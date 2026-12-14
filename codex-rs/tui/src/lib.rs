@@ -4,7 +4,12 @@
 #![recursion_limit = "256"]
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 #![deny(clippy::disallowed_methods)]
-// iOS: print through the calling command's stderr, never the host app's fd 2 (its log).
+// iOS: print through the calling command's streams, never the host app's fds 1 (the first
+// session's terminal) and 2 (its log).
+#[cfg(target_os = "ios")]
+macro_rules! println {
+    ($($arg:tt)*) => { codex_exec::ios::print(false, format_args!($($arg)*)) };
+}
 #[cfg(target_os = "ios")]
 macro_rules! eprintln {
     ($($arg:tt)*) => { codex_exec::ios::print(true, format_args!($($arg)*)) };
