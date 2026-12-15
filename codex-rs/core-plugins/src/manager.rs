@@ -3221,7 +3221,8 @@ impl PluginsManager {
                 config,
                 on_effective_plugins_changed.clone(),
             );
-            let should_spawn_marketplace_auto_upgrade = {
+            // Helix Shell ships Codex inside the app, which updates it.
+            let should_spawn_marketplace_auto_upgrade = cfg!(not(target_os = "ios")) && {
                 let mut state = match self.configured_marketplace_upgrade_state.write() {
                     Ok(state) => state,
                     Err(err) => err.into_inner(),

@@ -153,6 +153,7 @@ fn run(args: Vec<String>, streams: Arc<CommandStreams>) -> anyhow::Result<()> {
         cli.cwd = cwd(cli.cwd.take());
         return block_on(enter, move || tui(cli, paths, claim));
     }
+    anyhow::ensure!(args.get(1).is_none_or(|arg| arg != "update"), "Codex updates with Helix Shell");
     anyhow::ensure!(
         args.get(1).is_some_and(|arg| arg == "exec"),
         "only `codex`, `codex exec` and `codex login --device-auth` run in Helix Shell"
