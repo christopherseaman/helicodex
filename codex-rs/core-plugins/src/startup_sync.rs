@@ -58,6 +58,39 @@ struct CuratedPluginsBackupArchiveResponse {
     download_url: String,
 }
 
+thread_local! {
+    /// iOS: closes when the Codex run that started this thread's sync ends. The app's process,
+    /// which would otherwise keep the sync, outlives the run.
+    pub(crate) static RUN: std::cell::RefCell<Option<tokio::sync::watch::Receiver<()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+const RUN_ENDED: &str = "the Codex run that started the curated plugins sync ended";
+
+/// Errs once the run behind [`RUN`] has ended.
+fn run_alive() -> Result<(), String> {
+    if RUN.with_borrow(|run| run.as_ref().is_some_and(|run| run.has_changed().is_err())) {
+        return Err(RUN_ENDED.to_string());
+    }
+    Ok(())
+}
+
+/// `runtime.block_on(future)`, given up when the run behind [`RUN`] ends.
+fn block_on<T>(
+    runtime: &tokio::runtime::Runtime,
+    future: impl Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    let Some(mut run) = RUN.with_borrow(Clone::clone) else {
+        return runtime.block_on(future);
+    };
+    runtime.block_on(async move {
+        tokio::select! {
+            result = future => result,
+            _ = run.changed() => Err(RUN_ENDED.to_string()),
+        }
+    })
+}
+
 pub fn curated_plugins_repo_path(codex_home: &Path) -> PathBuf {
     codex_home.join(CURATED_PLUGINS_RELATIVE_DIR)
 }
@@ -79,7 +112,11 @@ pub fn sync_openai_plugins_repo(
     http_client_factory: HttpClientFactory,
 ) -> Result<String, String> {
     // Keep Git-only egress working without trusting workspace PATH entries.
+    #[cfg(not(target_os = "ios"))]
     let git_binary = codex_utils_path::system_executable("git");
+    // An iOS app starts no process; the Simulator would find and start the Mac's git.
+    #[cfg(target_os = "ios")]
+    let git_binary: Option<PathBuf> = None;
     // Apple's /usr/bin/git is an installer shim when developer tools are absent.
     // The resolver prefers the real CLT/Xcode executable when installed.
     #[cfg(target_os = "macos")]
@@ -316,8 +353,10 @@ fn sync_openai_plugins_repo_via_http(
         .build()
         .map_err(|err| format!("failed to create curated plugins sync runtime: {err}"))?;
     let http_clients = StartupSyncHttpClient::new(http_client_factory);
-    let remote_sha =
-        runtime.block_on(fetch_curated_repo_remote_sha(&http_clients, api_base_url))?;
+    let remote_sha = block_on(
+        &runtime,
+        fetch_curated_repo_remote_sha(&http_clients, api_base_url),
+    )?;
     let local_sha = read_sha_file(&sha_path);
 
     if local_sha.as_deref() == Some(remote_sha.as_str()) && repo_path.is_dir() {
@@ -325,11 +364,10 @@ fn sync_openai_plugins_repo_via_http(
     }
 
     let staged_repo_dir = prepare_curated_repo_parent_and_temp_dir(&repo_path)?;
-    let zipball_bytes = runtime.block_on(fetch_curated_repo_zipball(
-        &http_clients,
-        api_base_url,
-        &remote_sha,
-    ))?;
+    let zipball_bytes = block_on(
+        &runtime,
+        fetch_curated_repo_zipball(&http_clients, api_base_url, &remote_sha),
+    )?;
     extract_zipball_to_dir(&zipball_bytes, staged_repo_dir.path())?;
     ensure_marketplace_manifest_exists(staged_repo_dir.path())?;
     activate_curated_repo(&repo_path, staged_repo_dir)?;
@@ -350,10 +388,10 @@ fn sync_openai_plugins_repo_via_backup_archive(
         .map_err(|err| format!("failed to create curated plugins sync runtime: {err}"))?;
     let staged_repo_dir = prepare_curated_repo_parent_and_temp_dir(&repo_path)?;
     let http_clients = StartupSyncHttpClient::new(http_client_factory);
-    let zipball_bytes = runtime.block_on(fetch_curated_repo_backup_archive_zip(
-        &http_clients,
-        backup_archive_api_url,
-    ))?;
+    let zipball_bytes = block_on(
+        &runtime,
+        fetch_curated_repo_backup_archive_zip(&http_clients, backup_archive_api_url),
+    )?;
     extract_zipball_to_dir(&zipball_bytes, staged_repo_dir.path())?;
     ensure_marketplace_manifest_exists(staged_repo_dir.path())?;
     let export_version = read_extracted_backup_archive_git_sha(staged_repo_dir.path())?
@@ -1043,6 +1081,7 @@ fn extract_zipball_to_dir(bytes: &[u8], destination: &Path) -> Result<(), String
         .map_err(|err| format!("failed to open curated plugins zip archive: {err}"))?;
 
     for index in 0..archive.len() {
+        run_alive()?;
         let mut entry = archive
             .by_index(index)
             .map_err(|err| format!("failed to read curated plugins zip entry: {err}"))?;

@@ -3662,9 +3662,19 @@ impl PluginsManager {
             on_effective_plugins_changed.map(plugin_change_callback_for_worker);
         let manager = Arc::clone(self);
         let codex_home = self.codex_home.clone();
+        // iOS runs Codex inside the app, whose process outlives the run: the run's runtime drops
+        // this task as it ends, which closes `run` and ends the sync.
+        #[cfg(target_os = "ios")]
+        let run = {
+            let (alive, run) = watch::channel(());
+            tokio::spawn(async move { alive.closed().await });
+            run
+        };
         if let Err(err) = std::thread::Builder::new()
             .name("plugins-curated-repo-sync".to_string())
             .spawn(move || {
+                #[cfg(target_os = "ios")]
+                crate::startup_sync::RUN.set(Some(run));
                 match sync_openai_plugins_repo(codex_home.as_path(), http_client_factory) {
                     Ok(curated_plugin_version) => {
                         let configured_curated_plugin_ids =
