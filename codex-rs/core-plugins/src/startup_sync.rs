@@ -84,9 +84,12 @@ fn block_on<T>(
         return runtime.block_on(future);
     };
     runtime.block_on(async move {
+        // Checks the run first: an ended run's fallback must not start a request, whose DNS
+        // lookup the runtime's drop would wait for.
         tokio::select! {
-            result = future => result,
+            biased;
             _ = run.changed() => Err(RUN_ENDED.to_string()),
+            result = future => result,
         }
     })
 }
