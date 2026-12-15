@@ -162,6 +162,7 @@ use tokio::sync::watch;
 use tracing::instrument;
 use tracing::warn;
 
+#[cfg(not(target_os = "ios"))]
 static CURATED_REPO_SYNC_STARTED: AtomicBool = AtomicBool::new(false);
 const FEATURED_PLUGIN_IDS_CACHE_TTL: std::time::Duration =
     std::time::Duration::from_secs(60 * 60 * 3);
@@ -730,6 +731,9 @@ pub struct PluginsManager {
     runtime_auth: RuntimeAuthSlot,
     analytics_events_client: RwLock<Option<AnalyticsEventsClient>>,
     plugin_install_source: PluginInstallSource,
+    // iOS: every Codex run in the app's process builds its own manager, and syncs its own home.
+    #[cfg(target_os = "ios")]
+    curated_repo_sync_started: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -1013,6 +1017,8 @@ impl PluginsManager {
             runtime_auth,
             analytics_events_client: RwLock::new(None),
             plugin_install_source: PluginInstallSource::Manual,
+            #[cfg(target_os = "ios")]
+            curated_repo_sync_started: AtomicBool::new(false),
         }
     }
 
@@ -3651,12 +3657,22 @@ impl PluginsManager {
         }
     }
 
+    fn curated_repo_sync_started(&self) -> &AtomicBool {
+        #[cfg(target_os = "ios")]
+        return &self.curated_repo_sync_started;
+        #[cfg(not(target_os = "ios"))]
+        &CURATED_REPO_SYNC_STARTED
+    }
+
     fn start_curated_repo_sync(
         self: &Arc<Self>,
         http_client_factory: HttpClientFactory,
         on_effective_plugins_changed: Option<EffectivePluginsChangedCallback>,
     ) {
-        if CURATED_REPO_SYNC_STARTED.swap(true, Ordering::SeqCst) {
+        if self
+            .curated_repo_sync_started()
+            .swap(true, Ordering::SeqCst)
+        {
             return;
         }
         let on_effective_plugins_changed =
@@ -3693,19 +3709,24 @@ impl PluginsManager {
                             }
                             Err(err) => {
                                 manager.clear_cache();
-                                CURATED_REPO_SYNC_STARTED.store(false, Ordering::SeqCst);
+                                manager
+                                    .curated_repo_sync_started()
+                                    .store(false, Ordering::SeqCst);
                                 warn!("failed to refresh curated plugin cache after sync: {err}");
                             }
                         }
                     }
                     Err(err) => {
-                        CURATED_REPO_SYNC_STARTED.store(false, Ordering::SeqCst);
+                        manager
+                            .curated_repo_sync_started()
+                            .store(false, Ordering::SeqCst);
                         warn!("failed to sync curated plugins repo: {err}");
                     }
                 }
             })
         {
-            CURATED_REPO_SYNC_STARTED.store(false, Ordering::SeqCst);
+            self.curated_repo_sync_started()
+                .store(false, Ordering::SeqCst);
             warn!("failed to start curated plugins repo sync task: {err}");
         }
     }
